@@ -6,6 +6,7 @@ import { dirname, resolve as resolvePath } from 'node:path';
 import {
   DEFAULT_PORT,
   ErrorCode,
+  type AgentClientInfo,
   type AgentHello,
   type JsonRpcMessage,
   type JsonRpcRequest,
@@ -27,6 +28,8 @@ export interface BrokerClientOptions {
   port?: number;
   token: string;
   sessionId: string;
+  /** Who this session is, shown on dashboards (never used for routing). */
+  client?: AgentClientInfo;
   /** Override for tests; defaults to a real `ws` WebSocket. */
   socketFactory?: SocketFactory;
   /** Override for tests; defaults to spawning the broker bin detached. */
@@ -80,6 +83,7 @@ export class BrokerClient {
   private readonly port: number;
   private readonly token: string;
   private readonly sessionId: string;
+  private readonly clientInfo: AgentClientInfo | undefined;
   private readonly makeSocket: SocketFactory;
   private readonly spawnBroker: () => void;
   private readonly delay: (ms: number) => Promise<void>;
@@ -103,6 +107,7 @@ export class BrokerClient {
     this.port = opts.port ?? DEFAULT_PORT;
     this.token = opts.token;
     this.sessionId = opts.sessionId;
+    this.clientInfo = opts.client;
     this.makeSocket =
       opts.socketFactory ??
       ((url) => new WebSocket(url) as unknown as ClientSocket);
@@ -170,6 +175,7 @@ export class BrokerClient {
           role: 'agent',
           token: this.token,
           sessionId: this.sessionId,
+          ...(this.clientInfo ? { client: this.clientInfo } : {}),
         };
         socket.send(JSON.stringify(hello));
         if (!settled) {

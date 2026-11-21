@@ -52,7 +52,7 @@ export function registerAll(server: McpServer, ctx: ToolContext): void {
   for (const tool of allTools) {
     server.registerTool(
       tool.name,
-      { description: tool.description, inputSchema: tool.inputSchema },
+      { description: tool.description, inputSchema: tool.inputSchema, ...(tool.annotations ? { annotations: tool.annotations } : {}) },
       // SDK passes parsed args; we hand them and the context to our handler.
       // An AMBIGUOUS_PROFILE error becomes a non-fatal native-picker guidance result.
       async (args: unknown) => {

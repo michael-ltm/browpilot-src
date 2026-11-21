@@ -31,4 +31,14 @@ describe('profile tools', () => {
     await byName('browser_status').handler({}, ctx);
     expect(client.calls[0]![0]).toBe(Method.GET_PROFILE_STATUS);
   });
+
+  it('browser_overview returns the broker overview as JSON for dashboards', async () => {
+    const overview = { profiles: [{ browserId: 'a', label: 'Work', status: 'connected', reconnectCount: 0, tabCount: 1 }], agents: [], leases: [{ browserId: 'a', label: 'Work', tabId: 5, sessionId: 's2', opspanelSession: 'term-9', since: 1 }] };
+    const client = fakeClient({ [Method.GET_OVERVIEW]: overview });
+    const ctx = createContext(client);
+    const tool = byName('browser_overview');
+    expect(tool.annotations?.readOnlyHint).toBe(true);
+    const res = await tool.handler({}, ctx);
+    expect(JSON.parse((res.content[0] as { text: string }).text)).toEqual({ ...overview, connected: 1 });
+  });
 });

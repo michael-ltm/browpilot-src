@@ -22,6 +22,7 @@ export const Method = {
   LIST_LOCAL_INSTANCES: 'listLocalInstances', REGISTER_LOCAL_INSTANCE: 'registerLocalInstance',
   ENSURE_LOCAL_INSTANCE: 'ensureLocalInstance', INSTALL_LOCAL_EXTENSION: 'installLocalExtension', PAIR_LOCAL_PROFILE: 'pairLocalProfile',
   LIST_EXTENSIONS: 'listExtensions', MANAGE_EXTENSION: 'manageExtension', MESSAGE_EXTENSION: 'messageExtension',
+  GET_OVERVIEW: 'getOverview',
 } as const;
 
 // Notifications: extension -> agent (routed/buffered by broker)
@@ -72,7 +73,10 @@ export type OnConsoleParams = ConsoleEntry;
 export interface OnStatusParams { state: 'connected' | 'disconnected' | 'reconnecting' | 'waiting'; detail?: string; }
 
 // Auth handshake: FIRST message each client sends after the socket opens.
-export interface AgentHello { type: 'hello'; role: 'agent'; token: string; sessionId: string; }
+/** Who an agent session is, for dashboards. opspanelSession is the OpsPanel
+ *  terminal session the MCP server was started from (OPSPANEL_SESSION). */
+export interface AgentClientInfo { opspanelSession?: string; pid?: number; }
+export interface AgentHello { type: 'hello'; role: 'agent'; token: string; sessionId: string; client?: AgentClientInfo; }
 export interface BrowserHello { type: 'hello'; role: 'browser'; extensionId: string; instanceId: string; label: string; }
 export type Hello = AgentHello | BrowserHello;
 
@@ -89,6 +93,10 @@ export interface ProfileInfo {
 }
 export interface ProfileEvent { at: number; kind: 'connect' | 'disconnect' | 'error' | 'reconnect'; detail?: string; }
 export interface ListProfilesResult { profiles: ProfileInfo[]; }
+export interface AgentInfo { sessionId: string; connectedAt: number; opspanelSession?: string; pid?: number; tabs: number; }
+export interface LeaseInfo { browserId: string; label?: string; tabId: number; sessionId: string; opspanelSession?: string; since: number; }
+/** Read-only snapshot for dashboards: profiles, connected agents and which tab each one holds. */
+export interface OverviewResult { profiles: ProfileInfo[]; agents: AgentInfo[]; leases: LeaseInfo[]; }
 export interface GetProfileStatusParams { browserId?: string; }
 export interface GetProfileLogsParams { browserId?: string; limit?: number; }
 export interface GetProfileLogsResult { events: ProfileEvent[]; }

@@ -14,6 +14,8 @@ import {
   type GetProfileLogsParams,
   type GetProfileLogsResult,
   type ListProfilesResult,
+  type AgentClientInfo,
+  type OverviewResult,
   type OnCdpEventParams,
   type ConsoleEntry,
   type SubscribeEventsParams,
@@ -100,6 +102,10 @@ export class Router {
   private readonly pending = new Map<number, Pending>();
   /** leaseKey(browserId, tabId) -> owning sessionId */
   private readonly leases = new Map<string, string>();
+  /** leaseKey -> when the current owner took the tab (read only for live leases). */
+  private readonly leaseSince = new Map<string, number>();
+  /** sessionId -> who the agent is and when it connected (dashboards only). */
+  private readonly agentInfo = new Map<string, { connectedAt: number; client?: AgentClientInfo }>();
   private nextCorrelationId = 1;
 
   constructor(private readonly registry: ProfileRegistry) {}
@@ -109,8 +115,37 @@ export class Router {
     if (!this.buffers.has(browserId)) this.buffers.set(browserId, new ConsoleBuffer());
     if (!this.eventBuffers.has(browserId)) this.eventBuffers.set(browserId, new EventBuffer());
   }
-  registerAgent(sessionId: string, send: Send): void {
+  registerAgent(sessionId: string, send: Send, client?: AgentClientInfo): void {
     this.agents.set(sessionId, send);
+    this.agentInfo.set(sessionId, { connectedAt: Date.now(), ...(client ? { client } : {}) });
+  }
+
+  /** Profiles, agents and leases, for dashboards such as the OpsPanel plugin page. */
+  overview(): OverviewResult {
+    const labels = new Map(this.registry.list().map((p) => [p.browserId, p.label]));
+    const tabs = new Map<string, number>();
+    const leases: OverviewResult['leases'] = [];
+    for (const [key, owner] of this.leases) {
+      const sep = key.lastIndexOf(' ');
+      const browserId = key.slice(0, sep);
+      const client = this.agentInfo.get(owner)?.client;
+      leases.push({
+        browserId, label: labels.get(browserId), tabId: Number(key.slice(sep + 1)), sessionId: owner,
+        ...(client?.opspanelSession ? { opspanelSession: client.opspanelSession } : {}),
+        since: this.leaseSince.get(key) ?? 0,
+      });
+      tabs.set(owner, (tabs.get(owner) ?? 0) + 1);
+    }
+    for (const key of [...this.leaseSince.keys()]) if (!this.leases.has(key)) this.leaseSince.delete(key);
+    const agents = [...this.agents.keys()].map((sessionId) => {
+      const info = this.agentInfo.get(sessionId);
+      return {
+        sessionId, connectedAt: info?.connectedAt ?? 0, tabs: tabs.get(sessionId) ?? 0,
+        ...(info?.client?.opspanelSession ? { opspanelSession: info.client.opspanelSession } : {}),
+        ...(info?.client?.pid ? { pid: info.client.pid } : {}),
+      };
+    });
+    return { profiles: this.registry.list(), agents, leases };
   }
   hasBrowser(): boolean { return this.browsers.size > 0; }
   connectedBrowserIds(): string[] { return [...this.browsers.keys()]; }
@@ -123,6 +158,9 @@ export class Router {
 
   routeRequest(sessionId: string, req: JsonRpcRequest): Promise<JsonRpcMessage> {
     // Broker-local: profile introspection.
+    if (req.method === Method.GET_OVERVIEW) {
+      return Promise.resolve({ jsonrpc: '2.0', id: req.id, result: this.overview() });
+    }
     if (req.method === Method.LIST_PROFILES) {
       const result: ListProfilesResult = { profiles: this.registry.list() };
       return Promise.resolve({ jsonrpc: '2.0', id: req.id, result });
@@ -241,7 +279,9 @@ export class Router {
   private applyLeaseSideEffects(sessionId: string, browserId: string, method: string, params: unknown): void {
     if (method === Method.ATTACH) {
       const { tabId } = (params ?? {}) as AttachParams;
-      this.leases.set(leaseKey(browserId, tabId), sessionId);
+      const key = leaseKey(browserId, tabId);
+      if (this.leases.get(key) !== sessionId) this.leaseSince.set(key, Date.now());
+      this.leases.set(key, sessionId);
     } else if (method === Method.DETACH) {
       const { tabId } = (params ?? {}) as DetachParams;
       if (this.leases.get(leaseKey(browserId, tabId)) === sessionId) this.leases.delete(leaseKey(browserId, tabId));
@@ -340,6 +380,7 @@ export class Router {
 
   onAgentDisconnect(sessionId: string): void {
     this.agents.delete(sessionId);
+    this.agentInfo.delete(sessionId);
     for (const [key, owner] of this.leases) if (owner === sessionId) this.leases.delete(key);
     for (const bid of this.browsers.keys()) this.syncTabCount(bid);
     for (const [cid, entry] of this.pending) {

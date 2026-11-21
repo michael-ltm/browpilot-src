@@ -9,12 +9,16 @@ This repository distributes the Browpilot companion, extension packages, setup i
 Requires Node.js 20 or newer.
 
 ```sh
-npm install -g https://github.com/michael-ltm/browpilot/releases/download/v0.2.3/john523100-browpilot-0.2.3.tgz
+npm install -g https://github.com/michael-ltm/browpilot/releases/download/v0.2.4/john523100-browpilot-0.2.4.tgz
 browpilot install codex
 # Or: browpilot install claude
 ```
 
 Restart your MCP client after registration. If its CLI is unavailable, use `browpilot config codex` or `browpilot config claude` and copy the generated configuration into your client settings. The package provides the `browpilot` command; the legacy `claude-browser` command was removed in 0.2.2.
+
+### OpsPanel
+
+OpsPanel lists Browpilot in its plugin center (signed catalog): install it there and the panel shows which profiles are online and which agent session holds which tab. Version 0.2.4 adds the read-only `browser_overview` tool behind that view; the plugin package bundles all of its dependencies, so its single checksum covers everything that runs.
 
 ## Install and connect the extension
 

@@ -1,6 +1,7 @@
 import { WebSocketServer, WebSocket, type RawData } from 'ws';
 import type { IncomingMessage } from 'node:http';
 import {
+  type AgentClientInfo,
   type Config,
   type Hello,
   type JsonRpcMessage,
@@ -131,7 +132,7 @@ export function startServer(config: Config, deps: ServerDeps = {}): Promise<Brok
         }
         ws.role = 'agent';
         ws.sessionId = hello.sessionId;
-        attachAgent(ws, hello.sessionId, router, local);
+        attachAgent(ws, hello.sessionId, router, local, hello.client);
         return;
       }
 
@@ -212,8 +213,12 @@ function attachBrowser(ws: LiveSocket, browserId: string, router: Router, local:
   });
 }
 
-function attachAgent(ws: LiveSocket, sessionId: string, router: Router, local: LocalBrowserManager): void {
-  router.registerAgent(sessionId, (msg: JsonRpcMessage) => ws.send(JSON.stringify(msg)));
+function attachAgent(ws: LiveSocket, sessionId: string, router: Router, local: LocalBrowserManager, client?: AgentClientInfo): void {
+  // Only plain fields from the hello reach dashboards.
+  const info: AgentClientInfo | undefined = client && typeof client === 'object'
+    ? { ...(typeof client.opspanelSession === 'string' ? { opspanelSession: client.opspanelSession.slice(0, 128) } : {}), ...(Number.isInteger(client.pid) ? { pid: client.pid } : {}) }
+    : undefined;
+  router.registerAgent(sessionId, (msg: JsonRpcMessage) => ws.send(JSON.stringify(msg)), info);
   ws.on('message', (data: RawData) => {
     let msg: JsonRpcMessage;
     try {

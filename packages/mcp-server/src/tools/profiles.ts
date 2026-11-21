@@ -4,6 +4,7 @@ import {
   type ListProfilesResult,
   type ProfileInfo,
   type GetProfileLogsResult,
+  type OverviewResult,
 } from '@browpilot/shared';
 import { defineTool, textResult, type ToolDef, type ToolResult } from './types.js';
 
@@ -75,6 +76,18 @@ const browser_logs = defineTool({
   },
 });
 
+const browser_overview = defineTool({
+  name: 'browser_overview',
+  description: 'Read-only JSON snapshot for dashboards: every profile with its status, the agent sessions connected to the broker, and which tab each session holds (with the OpsPanel terminal session it runs in, when known).',
+  inputSchema: {},
+  annotations: { readOnlyHint: true },
+  async handler(_args, ctx): Promise<ToolResult> {
+    const res = await ctx.client.request<OverviewResult>(Method.GET_OVERVIEW, {});
+    const connected = res.profiles.filter((p) => p.status === 'connected').length;
+    return textResult(JSON.stringify({ ...res, connected }));
+  },
+});
+
 export const profileTools: ToolDef[] = [
-  browser_list_profiles, browser_select_profile, browser_status, browser_logs,
+  browser_list_profiles, browser_select_profile, browser_status, browser_logs, browser_overview,
 ] as unknown as ToolDef[];

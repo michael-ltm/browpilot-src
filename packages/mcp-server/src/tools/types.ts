@@ -21,6 +21,8 @@ export interface ToolDef<S extends z.ZodRawShape = z.ZodRawShape> {
   name: string;
   description: string;
   inputSchema: S;
+  /** MCP tool annotations; readOnlyHint lets dashboards poll the tool safely. */
+  annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean };
   handler: (args: z.infer<z.ZodObject<S>>, ctx: ToolContext) => Promise<ToolResult>;
 }
 

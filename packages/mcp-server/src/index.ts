@@ -90,11 +90,18 @@ async function main(httpPort?: number): Promise<void> {
   ensureConfig(extensionDir);
   const config = loadConfig();
 
+  // Over stdio this process belongs to one agent, so its OpsPanel terminal
+  // session (inherited env) identifies that agent on dashboards. The HTTP
+  // server serves many clients and reports nobody.
+  const clientInfo = httpPort === undefined && process.env.OPSPANEL_SESSION
+    ? { opspanelSession: process.env.OPSPANEL_SESSION, pid: process.pid }
+    : undefined;
   const session = () => {
     const client = new BrokerClient({
     port: config.port,
     token: config.token,
     sessionId: randomUUID(),
+    ...(clientInfo ? { client: clientInfo } : {}),
   });
 
   const server = new McpServer({ name: 'browpilot', version: readPackageVersion(here) }, {

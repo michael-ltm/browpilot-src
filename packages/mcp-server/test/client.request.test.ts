@@ -57,6 +57,20 @@ describe('BrokerClient handshake', () => {
   });
 });
 
+describe('BrokerClient client info', () => {
+  it('tells the broker which OpsPanel terminal session it runs in', async () => {
+    const socket = new FakeSocket();
+    const client = new BrokerClient({
+      token: 'tok', sessionId: 'sess-2', client: { opspanelSession: 'term-9', pid: 7 },
+      socketFactory: () => socket, spawnBroker: () => {}, delay: () => new Promise<void>(() => {}),
+    });
+    const connected = client.connectWithRetry();
+    socket.emit('open', undefined);
+    await connected;
+    expect(JSON.parse(socket.sent[0]!)).toEqual({ type: 'hello', role: 'agent', token: 'tok', sessionId: 'sess-2', client: { opspanelSession: 'term-9', pid: 7 } });
+  });
+});
+
 describe('BrokerClient.request', () => {
   beforeEach(() => vi.useRealTimers());
 

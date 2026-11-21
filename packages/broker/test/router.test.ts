@@ -114,3 +114,25 @@ describe('Router multi-browser routing', () => {
     expect(t.registry.get('a')!.tabCount).toBe(1);
   });
 });
+
+describe('Router overview', () => {
+  it('lists agents with their OpsPanel session and which tabs they lease since when', async () => {
+    const t = setup(); t.connectBrowser('a', 'Work');
+    t.router.registerAgent('s2', () => {}, { opspanelSession: 'term-9', pid: 42 });
+    const p = t.router.routeRequest('s2', { jsonrpc: '2.0', id: 40, method: Method.ATTACH, params: { tabId: 5, browserId: 'a' } });
+    t.router.handleBrowserMessage('a', { jsonrpc: '2.0', id: t.lastFwd('a').id, result: {} });
+    await p;
+    const res = (await t.router.routeRequest('s1', { jsonrpc: '2.0', id: 41, method: Method.GET_OVERVIEW, params: {} })) as any;
+    const o = res.result;
+    expect(o.profiles.map((x: any) => x.label)).toEqual(['Work']);
+    expect(o.agents.find((x: any) => x.sessionId === 's2')).toMatchObject({ opspanelSession: 'term-9', pid: 42, tabs: 1 });
+    expect(o.agents.find((x: any) => x.sessionId === 's1')).toMatchObject({ tabs: 0 });
+    expect(o.leases).toEqual([expect.objectContaining({ browserId: 'a', label: 'Work', tabId: 5, sessionId: 's2', opspanelSession: 'term-9' })]);
+    expect(o.leases[0].since).toBeGreaterThan(0);
+
+    t.router.onAgentDisconnect('s2');
+    const after = ((await t.router.routeRequest('s1', { jsonrpc: '2.0', id: 42, method: Method.GET_OVERVIEW, params: {} })) as any).result;
+    expect(after.leases).toEqual([]);
+    expect(after.agents.map((x: any) => x.sessionId)).toEqual(['s1']);
+  });
+});
