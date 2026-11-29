@@ -87,4 +87,4 @@ profile。`buildLaunchFlags()` 刻意**不**加 `--disable-extensions-except`—
   （或注册表），要 root/管理员，且扩展得有可访问的 update URL。对一个 npm 装的工具不现实。
 - **上架 Chrome 应用商店**：能彻底解决问题，是长期正解，但不是代码能做的事。
 - **直接改 profile 的 `Preferences` 伪造安装记录**：正是 Chrome 137 那轮收紧要防的行为，
-  项目决定不碰（见 HANDOFF 里的硬约束）。
+  项目决定不碰：不绕浏览器的安全策略，不伪造 `Preferences` 安装记录。
