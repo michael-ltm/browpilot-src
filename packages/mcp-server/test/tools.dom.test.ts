@@ -48,6 +48,76 @@ describe('compactAxTree', () => {
     expect(outline).toContain('[ref2] textbox "Email"');
     expect(outline).not.toContain('generic');
   });
+
+  /** Nested AX nodes in the wire shape (flat list linked by ids). */
+  type Spec = { role: string; name?: string; value?: unknown; props?: Record<string, unknown>; ignored?: boolean; kids?: Spec[] };
+  function axTree(spec: Spec) {
+    const nodes: Array<Record<string, unknown>> = [];
+    const add = (s: Spec, parentId?: string): string => {
+      const nodeId = String(nodes.length + 1);
+      const node: Record<string, unknown> = {
+        nodeId, parentId, backendDOMNodeId: 1000 + nodes.length, role: { value: s.role }, name: { value: s.name ?? '' },
+        ignored: s.ignored ?? false,
+        ...(s.value !== undefined ? { value: { value: s.value } } : {}),
+        properties: Object.entries(s.props ?? {}).map(([name, value]) => ({ name, value: { value } })),
+      };
+      nodes.push(node);
+      node.childIds = (s.kids ?? []).map((k) => add(k, nodeId));
+      return nodeId;
+    };
+    add(spec);
+    return { nodes } as Parameters<typeof compactAxTree>[0];
+  }
+  const outlineOf = (spec: Spec) => compactAxTree(axTree(spec)).outline;
+
+  it('nests elements, lifts children out of dropped wrappers and keeps refs sequential', () => {
+    const { refs, outline } = compactAxTree(axTree({ role: 'RootWebArea', name: 'Settings', kids: [
+      { role: 'generic', kids: [{ role: 'none', ignored: true, kids: [
+        { role: 'list', kids: [
+          { role: 'listitem', kids: [{ role: 'button', name: 'Save', kids: [{ role: 'StaticText', name: 'Save', kids: [{ role: 'InlineTextBox', name: 'Save' }] }] }] },
+        ] },
+      ] }] },
+      { role: 'paragraph', kids: [{ role: 'StaticText', name: 'Hello' }, { role: 'StaticText', name: '  ' }] },
+    ] }));
+    expect(outline).toBe([
+      '[ref1] RootWebArea "Settings"',
+      '  [ref2] list',
+      '    [ref3] listitem',
+      '      [ref4] button "Save"',
+      '  [ref5] text "Hello"',
+    ].join('\n'));
+    expect([...refs.keys()]).toEqual(['ref1', 'ref2', 'ref3', 'ref4', 'ref5']);
+    expect(refs.get('ref4')).toBe(1005);
+  });
+
+  it('shows state and value', () => {
+    expect(outlineOf({ role: 'switch', name: 'Wifi', props: { checked: 'true', focusable: true } })).toBe('[ref1] switch "Wifi" checked');
+    expect(outlineOf({ role: 'checkbox', name: 'All', props: { checked: 'mixed' } })).toBe('[ref1] checkbox "All" mixed');
+    expect(outlineOf({ role: 'switch', name: 'Off', props: { checked: 'false', disabled: true } })).toBe('[ref1] switch "Off" unchecked disabled');
+    expect(outlineOf({ role: 'button', name: 'Menu', props: { expanded: false, pressed: 'true' } })).toBe('[ref1] button "Menu" pressed collapsed');
+    expect(outlineOf({ role: 'heading', name: 'Title', props: { level: 2 } })).toBe('[ref1] heading "Title" level=2');
+    expect(outlineOf({ role: 'textbox', name: 'Email', value: 'a@b.c', props: { required: true, invalid: 'true', focused: true }, kids: [
+      { role: 'generic', kids: [{ role: 'StaticText', name: 'a@b.c' }] },
+    ] })).toBe('[ref1] textbox "Email" value="a@b.c" required focused invalid');
+    expect(outlineOf({ role: 'textbox', name: 'Long', value: 'x'.repeat(500) })).toContain(`value="${'x'.repeat(200)}…"`);
+  });
+
+  it('keeps text that is not part of the name, and focusable unnamed wrappers', () => {
+    expect(outlineOf({ role: 'button', name: 'Close dialog', kids: [{ role: 'StaticText', name: '×' }] })).toBe('[ref1] button "Close dialog"\n  [ref2] text "×"');
+    // A dialog is named by a label, not by its content: the body text is not a repeat.
+    expect(outlineOf({ role: 'dialog', name: 'Delete file', kids: [{ role: 'StaticText', name: 'file' }] })).toContain('text "file"');
+    expect(outlineOf({ role: 'generic', props: { focusable: true }, kids: [{ role: 'StaticText', name: 'Card' }] })).toBe('[ref1] generic\n  [ref2] text "Card"');
+  });
+
+  it('survives cycles and nodes missing from their parent', () => {
+    const { refs } = compactAxTree({ nodes: [
+      { nodeId: '1', childIds: ['2'], backendDOMNodeId: 1, role: { value: 'main' } },
+      { nodeId: '2', parentId: '1', childIds: ['1'], backendDOMNodeId: 2, role: { value: 'button' }, name: { value: 'A' } },
+      { nodeId: '3', parentId: '1', backendDOMNodeId: 3, role: { value: 'button' }, name: { value: 'B' } },
+      { nodeId: '4', parentId: '99', backendDOMNodeId: 4, role: { value: 'button' }, name: { value: 'C' } },
+    ] });
+    expect([...refs.values()].sort()).toEqual([1, 2, 3, 4]);
+  });
 });
 
 describe('dom tools', () => {

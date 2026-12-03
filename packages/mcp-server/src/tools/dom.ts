@@ -61,7 +61,7 @@ const FALSE_WORDS = ['false', 'unchecked', 'off', 'no', '0'];
 
 const browser_snapshot = defineTool({
   name: 'browser_snapshot',
-  description: 'Accessibility snapshot of the page as a compact list of elements with stable [refN] handles for browser_click_ref/browser_hover_ref/browser_fill.',
+  description: 'Accessibility snapshot of the page: a nested outline of elements with name, value and state (checked/unchecked, expanded, disabled, ...) and [refN] handles for browser_click_ref/browser_hover_ref/browser_fill.',
   inputSchema: { tabId: z.number().int() },
   async handler({ tabId }, ctx): Promise<ToolResult> {
     await ctx.attach(tabId);
