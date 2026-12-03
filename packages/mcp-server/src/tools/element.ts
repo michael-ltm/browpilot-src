@@ -217,9 +217,16 @@ async function blockerAt(
 ): Promise<string | null> {
   let hit: { backendNodeId?: number } | undefined;
   try {
+    // Quads are relative to the viewport, getNodeForLocation to the document: without
+    // the scroll offset it tests another place and names an innocent element.
+    const metrics = await execCdp<{ cssLayoutViewport?: { pageX: number; pageY: number } } | undefined>(ctx, tabId, {
+      method: 'Page.getLayoutMetrics',
+      params: {},
+    });
+    const { pageX = 0, pageY = 0 } = metrics?.cssLayoutViewport ?? {};
     hit = await execCdp(ctx, tabId, {
       method: 'DOM.getNodeForLocation',
-      params: { x: Math.round(x), y: Math.round(y), includeUserAgentShadowDOM: false },
+      params: { x: Math.round(x + pageX), y: Math.round(y + pageY), includeUserAgentShadowDOM: false },
     });
   } catch {
     return null; // nothing hit-testable (e.g. a cross-process frame): don't block the click

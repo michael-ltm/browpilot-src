@@ -104,6 +104,16 @@ describe('dom tools', () => {
     expect(mouse[1]?.params).toMatchObject({ x: 60, y: 40, button: 'left' });
   });
 
+  it('browser_click_ref hit-tests in document coordinates on a scrolled page but clicks in viewport ones', async () => {
+    ctx.refs.set('ref1', 100);
+    fakePage();
+    client.onCdp('Page.getLayoutMetrics', { cssLayoutViewport: { pageX: 0, pageY: 484 } });
+    await tool('browser_click_ref').handler({ ref: 'ref1', tabId: 5 }, ctx);
+    const cdp = client.cdpCalls();
+    expect(cdp.find((c) => c.method === 'DOM.getNodeForLocation')?.params).toMatchObject({ x: 60, y: 524 });
+    expect(cdp.find((c) => c.params?.type === 'mousePressed')?.params).toMatchObject({ x: 60, y: 40 });
+  });
+
   it('browser_click_ref refuses to click through an overlay unless forced', async () => {
     ctx.refs.set('ref1', 100);
     fakePage({ hit: 999, blocker: '<div.modal-mask>' });

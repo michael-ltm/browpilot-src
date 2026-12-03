@@ -138,6 +138,24 @@ try {
   const screenshot = await call('browser_screenshot', { tabId });
   assert((screenshot.content as Array<{ type: string }>).some(item => item.type === 'image'));
   console.log('PASS MCP page snapshot / screenshot with reduced manifest permissions');
+  // Scrolled a little, a hit-test in the wrong coordinates lands on the decoy; scrolled
+  // far, it lands off screen and misses a real overlay.
+  const evalIn = (expression: string) => call('browser_eval', { tabId, expression });
+  await evalIn(`document.body.innerHTML = '<div style="height:4000px"></div><div style="position:absolute;top:100px;left:0;width:100%;height:150px">decoy</div><button style="position:absolute;top:300px;left:20px;width:200px;height:60px" onclick="window.hits=(window.hits||0)+1">Scrolled button</button>'; scrollTo(0, 100)`);
+  const buttonRef = async () => {
+    const { content } = await call('browser_snapshot', { tabId });
+    const line = (content as Array<{ text: string }>)[0].text.split('\n').find(l => /button "Scrolled button"/.test(l));
+    const ref = line?.match(/ref\d+/)?.[0];
+    assert(ref, 'Scrolled button is in the snapshot');
+    return ref;
+  };
+  await call('browser_click_ref', { tabId, ref: await buttonRef() });
+  assert.match(JSON.stringify(await evalIn('window.hits')), /"1"/);
+  await evalIn(`document.querySelector('button').style.top = '1400px'; scrollTo(0, 1100)`);
+  await evalIn(`document.body.insertAdjacentHTML('beforeend', '<div id="mask" style="position:fixed;inset:0"></div>')`);
+  const covered = await sdk.callTool({ name: 'browser_click_ref', arguments: { tabId, ref: await buttonRef() } });
+  assert.match(JSON.stringify(covered), /covered by <div#mask>/);
+  console.log('PASS click_ref hit-test on a scrolled page');
   await stopBrowser();
   await call('browser_get_tabs');
   assert.equal(launches, 3);
