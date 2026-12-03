@@ -34,7 +34,7 @@ describe('profile name resolution', () => {
   it('getProfileEmailName returns the email local-part when signed in', async () => {
     const m = installChromeMock();
     m.identityEmail = 'user@example.com';
-    expect(await getProfileEmailName()).toBe('franco');
+    expect(await getProfileEmailName()).toBe('user');
   });
 
   it('getProfileEmailName returns null when signed out', async () => {
@@ -52,7 +52,7 @@ describe('profile name resolution', () => {
   it('getLabel falls back to the email local-part when no custom label', async () => {
     const m = installChromeMock();
     m.identityEmail = 'user@example.com';
-    expect(await getLabel('abcd1234')).toBe('franco');
+    expect(await getLabel('abcd1234')).toBe('user');
   });
 
   it('getLabel falls back to Profile <shortId> when no custom and signed out', async () => {
