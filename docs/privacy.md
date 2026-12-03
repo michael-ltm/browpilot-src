@@ -1,6 +1,6 @@
 # Browpilot privacy policy
 
-Effective version: 0.2.3. Browpilot was previously named claude-browser.
+Effective version: 0.2.5. Browpilot was previously named claude-browser.
 
 Browpilot connects a browser extension to a local companion so an AI client selected by you can operate browser profiles and inspect pages. The companion and extension have no built-in hosted data collection service or analytics.
 
@@ -24,7 +24,7 @@ Browpilot uses requested browser data only to provide its browser inspection, au
 
 ## Your choices
 
-Connect only the profiles you intend to expose to your chosen AI client. Disconnect the client, stop the companion, disable/uninstall the extension, or delete local configuration and developer directories after stopping their processes. Browpilot does not retain permanent console/network logs by default; results already delivered to a client remain subject to its retention controls.
+Connect only the profiles you intend to expose to your chosen AI client. Disconnect the client, stop the companion, disable/uninstall the extension, or delete local configuration and developer directories after stopping their processes. The companion keeps a local `~/.browpilot/broker.log` with start and stop times and the ids of refused extensions, and no page content. Browpilot does not retain permanent console/network logs by default; results already delivered to a client remain subject to its retention controls.
 
 ## Contact and changes
 

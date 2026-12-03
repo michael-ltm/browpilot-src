@@ -1,4 +1,4 @@
-# Browpilot 0.2.3 review instructions
+# Browpilot 0.2.5 review instructions
 
 Browpilot connects a user-selected local Chrome profile to MCP tools. The extension requires a companion running on the same computer. No Browpilot account, paid subscription, or hosted Browpilot service is required. Any AI provider account belongs to the client; reviewers can call tools directly from a stdio MCP client without an AI account.
 
@@ -8,7 +8,7 @@ Browpilot connects a user-selected local Chrome profile to MCP tools. The extens
 2. Install the released companion:
 
    ```sh
-   npm install -g https://github.com/michael-ltm/browpilot/releases/download/v0.2.3/john523100-browpilot-0.2.3.tgz
+   npm install -g https://github.com/michael-ltm/browpilot/releases/download/v0.2.5/john523100-browpilot-0.2.5.tgz
    ```
 
 3. Configure a stdio MCP client to execute `browpilot` with no arguments. The MCP client starts the companion automatically. For supported AI clients, `browpilot install codex` or `browpilot install claude` registers it; restart that client afterwards. `browpilot config codex` and `browpilot config claude` print configuration if automatic registration is unavailable.
@@ -27,7 +27,7 @@ For a nonstandard browser installation, `browser_register_instance` accepts its 
 
 ## Expected boundaries
 
-- The popup can report disconnected until the local MCP companion starts and pairing completes. This is an expected idle state.
+- The popup can report disconnected until the local MCP companion starts and pairing completes. This is an expected idle state. "Connection refused" means a program answers on the companion port but does not accept the extension, usually an older companion.
 - User confirmation is required to install extensions. Browser-protected pages may reject inspection.
 - Companion communication uses local loopback; no cloud service or external account is necessary for these review steps.
 - Remote HTTP MCP is optional, requires a bearer secret, and requires the user's own HTTPS proxy for cloud clients. It is not needed to review the extension.
