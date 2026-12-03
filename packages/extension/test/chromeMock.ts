@@ -17,7 +17,7 @@ export class FakeWebSocket {
   readyState = 0;
   sent: string[] = [];
   onopen: (() => void) | null = null;
-  onclose: (() => void) | null = null;
+  onclose: ((e?: { code: number }) => void) | null = null;
   onerror: ((e: unknown) => void) | null = null;
   onmessage: ((e: { data: string }) => void) | null = null;
   closeCalled = false;
@@ -43,9 +43,9 @@ export class FakeWebSocket {
   emitMessage(obj: unknown): void {
     this.onmessage?.({ data: JSON.stringify(obj) });
   }
-  emitClose(): void {
+  emitClose(code?: number): void {
     this.readyState = FakeWebSocket.CLOSED;
-    this.onclose?.();
+    this.onclose?.(code === undefined ? undefined : { code });
   }
   /** The most recently constructed socket. */
   static latest(): FakeWebSocket {
@@ -190,6 +190,8 @@ export function installChromeMock(): ChromeMock {
 }
 
 export function installFakeWebSocket(): void {
+  // Nothing listens: never let a test probe a broker running on this machine.
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
   FakeWebSocket.reset();
   (globalThis as { WebSocket?: unknown }).WebSocket = FakeWebSocket as unknown;
 }

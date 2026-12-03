@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { dirname, resolve as resolvePath } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { readPackageVersion } from '@browpilot/shared/node';
 import { connectStdioSession } from './stdio.js';
 import { loadConfig } from './load-config.js';
 import { ensureConfig } from './bootstrap.js';
@@ -71,17 +72,6 @@ export function resolveExtensionDir(here: string, exists: (p: string) => boolean
   return null;
 }
 
-/** Read the version from the co-located package.json (published: dist/mcp.js -> ../package.json). */
-function readPackageVersion(here: string): string {
-  try {
-    return (
-      (JSON.parse(readFileSync(resolvePath(here, '../package.json'), 'utf8')) as { version?: string }).version ?? '0.0.0'
-    );
-  } catch {
-    return '0.0.0';
-  }
-}
-
 async function main(httpPort?: number): Promise<void> {
   // First-run bootstrap (npx flow): write ~/.browpilot/config.json if absent,
   // deriving extensionId from the bundled extension manifest. No-op if it exists.
@@ -101,13 +91,14 @@ async function main(httpPort?: number): Promise<void> {
     port: config.port,
     token: config.token,
     sessionId: randomUUID(),
+    version: readPackageVersion(here),
     ...(clientInfo ? { client: clientInfo } : {}),
   });
 
   const server = new McpServer({ name: 'browpilot', version: readPackageVersion(here) }, {
     instructions: 'Browpilot controls user-selected browser profiles. Use browser_list_instances to discover installed browsers and browser_open_instance to launch/pair one. Use browser_get_tabs and a fresh browser_snapshot after reconnect or restart. Do not replay a mutation whose outcome is unknown. Developer tools use a separate debugging session. Installation requires confirmation in the browser.',
   });
-  const ctx = makeToolContext(client, { extensionId: config.extensionId, extensionDir });
+  const ctx = makeToolContext(client, { extensionId: config.extensionId, extensionDir, brokerNotice: () => client.brokerNotice });
   registerAll(server, ctx);
 
   // Connect to the broker in the background: spawns it detached if down, then

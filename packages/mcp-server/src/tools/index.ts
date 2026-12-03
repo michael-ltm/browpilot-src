@@ -66,6 +66,10 @@ export function registerAll(server: McpServer, ctx: ToolContext): void {
           if (e instanceof RpcError && e.code === ErrorCode.AMBIGUOUS_PROFILE) {
             return ambiguousGuidance(e.data as AmbiguousProfileData);
           }
+          const notice = ctx.brokerNotice();
+          if (notice && e instanceof RpcError && e.code === ErrorCode.EXTENSION_DISCONNECTED) {
+            throw new RpcError(e.code, `${e.message}\n${notice}`, e.data);
+          }
           throw e;
         }
       },

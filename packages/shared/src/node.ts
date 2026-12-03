@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, renameSync, rmdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, renameSync, rmdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { CONFIG_DIR, LEGACY_CONFIG_DIR } from './protocol.js';
@@ -59,4 +59,18 @@ export function graphicalEnv(
   }
   if (!out.DBUS_SESSION_BUS_ADDRESS && fs.exists(join(runtime, 'bus'))) out.DBUS_SESSION_BUS_ADDRESS = `unix:path=${join(runtime, 'bus')}`;
   return out;
+}
+
+/** Version in the package.json one level above `here` (dist/ in every build layout), or 0.0.0. */
+export function readPackageVersion(here: string): string {
+  try {
+    return (JSON.parse(readFileSync(join(here, '..', 'package.json'), 'utf8')) as { version?: string }).version ?? '0.0.0';
+  } catch {
+    return '0.0.0';
+  }
+}
+
+/** True when plain x.y.z version `a` is older than `b`. */
+export function isOlderVersion(a: string, b: string): boolean {
+  return a.localeCompare(b, 'en', { numeric: true }) < 0;
 }

@@ -14,6 +14,7 @@ import {
   type GetProfileLogsParams,
   type GetProfileLogsResult,
   type ListProfilesResult,
+  type BrokerStatusResult,
   type AgentClientInfo,
   type OverviewResult,
   type OnCdpEventParams,
@@ -108,7 +109,7 @@ export class Router {
   private readonly agentInfo = new Map<string, { connectedAt: number; client?: AgentClientInfo }>();
   private nextCorrelationId = 1;
 
-  constructor(private readonly registry: ProfileRegistry) {}
+  constructor(private readonly registry: ProfileRegistry, private readonly version?: string) {}
 
   registerBrowser(browserId: string, send: Send): void {
     this.browsers.set(browserId, send);
@@ -147,6 +148,11 @@ export class Router {
     });
     return { profiles: this.registry.list(), agents, leases };
   }
+  /** Whether any session other than `sessionId` holds a tab (dropping it would make its refs stale). */
+  othersHoldTabs(sessionId: string): boolean {
+    for (const owner of this.leases.values()) if (owner !== sessionId) return true;
+    return false;
+  }
   hasBrowser(): boolean { return this.browsers.size > 0; }
   connectedBrowserIds(): string[] { return [...this.browsers.keys()]; }
 
@@ -167,7 +173,11 @@ export class Router {
     }
     if (req.method === Method.GET_PROFILE_STATUS) {
       const bid = browserIdOf(req.params);
-      const result = bid ? (this.registry.get(bid) ?? null) : { profiles: this.registry.list() };
+      const all = (): BrokerStatusResult => ({
+        profiles: this.registry.list(), refused: this.registry.refused(),
+        ...(this.version ? { brokerVersion: this.version } : {}),
+      });
+      const result = bid ? (this.registry.get(bid) ?? null) : all();
       return Promise.resolve({ jsonrpc: '2.0', id: req.id, result });
     }
     if (req.method === Method.GET_PROFILE_LOGS) {
@@ -254,7 +264,7 @@ export class Router {
     }
     const ids = [...this.browsers.keys()];
     if (ids.length === 1) return { browserId: ids[0]! };
-    if (ids.length === 0) return { error: errorResponse(reqId, ErrorCode.EXTENSION_DISCONNECTED, 'no browser profile connected') };
+    if (ids.length === 0) return { error: errorResponse(reqId, ErrorCode.EXTENSION_DISCONNECTED, `no browser profile connected${this.registry.refused().length > 0 ? '; this broker refused an extension, see browser_status' : ''}`) };
     return { error: errorResponse(reqId, ErrorCode.AMBIGUOUS_PROFILE, 'multiple profiles connected; specify browserId', { profiles: this.registry.list() }) };
   }
 

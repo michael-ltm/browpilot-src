@@ -20,12 +20,15 @@ export interface ToolContext {
   extensionId: string | null;
   /** Unpacked extension dir to load/point the user at. Null if not bundled. */
   extensionDir: string | null;
+  /** Why the running broker should be replaced, or null when it is current. */
+  brokerNotice: () => string | null;
 }
 
 /** Optional bits of context the MCP entry point knows but tool tests do not. */
 export interface ContextOptions {
   extensionId?: string | null;
   extensionDir?: string | null;
+  brokerNotice?: () => string | null;
 }
 
 export function createContext(client: RpcLike, opts: ContextOptions = {}): ToolContext {
@@ -36,6 +39,7 @@ export function createContext(client: RpcLike, opts: ContextOptions = {}): ToolC
     selectedBrowserId: null,
     extensionId: opts.extensionId ?? null,
     extensionDir: opts.extensionDir ?? null,
+    brokerNotice: opts.brokerNotice ?? (() => null),
     async attach(tabId: number, browserId?: string): Promise<void> {
       const bid = browserId ?? ctx.selectedBrowserId ?? undefined;
       const params: AttachParams = bid ? { tabId, browserId: bid } : { tabId };

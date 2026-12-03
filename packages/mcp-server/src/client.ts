@@ -1,16 +1,22 @@
 import WebSocket from 'ws';
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { closeSync, existsSync, openSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { dirname, resolve as resolvePath } from 'node:path';
+import { dirname, join, resolve as resolvePath } from 'node:path';
 import {
+  CONFIG_DIR,
   DEFAULT_PORT,
   ErrorCode,
+  Method,
   type AgentClientInfo,
   type AgentHello,
+  type BrokerStatusResult,
+  type RetireBrokerResult,
   type JsonRpcMessage,
   type JsonRpcRequest,
 } from '@browpilot/shared';
+import { isOlderVersion } from '@browpilot/shared/node';
 
 /** Minimal socket surface the client needs; `ws` satisfies it. */
 export interface ClientSocket {
@@ -30,6 +36,8 @@ export interface BrokerClientOptions {
   sessionId: string;
   /** Who this session is, shown on dashboards (never used for routing). */
   client?: AgentClientInfo;
+  /** This companion's version; a broker older than it is asked to step down. Omit to leave any broker alone. */
+  version?: string;
   /** Override for tests; defaults to a real `ws` WebSocket. */
   socketFactory?: SocketFactory;
   /** Override for tests; defaults to spawning the broker bin detached. */
@@ -67,15 +75,37 @@ export function resolveBrokerEntry(here: string, exists: (p: string) => boolean 
   throw new Error(`broker entry not found (looked at ${packaged} and ${dev})`);
 }
 
+const MAX_LOG_BYTES = 1_000_000;
+
+/** Open ~/.browpilot/broker.log for the broker's output (restarted once it grows large), or 'ignore'. */
+function openBrokerLog(): number | 'ignore' {
+  const path = join(homedir(), CONFIG_DIR, 'broker.log');
+  try {
+    const large = existsSync(path) && statSync(path).size > MAX_LOG_BYTES;
+    return openSync(path, large ? 'w' : 'a', 0o600);
+  } catch {
+    return 'ignore';
+  }
+}
+
+/** Shell command that stops whatever broker owns the port. */
+export function stopBrokerCommand(port: number, platform: NodeJS.Platform = process.platform): string {
+  if (platform === 'win32') return `powershell -Command "Stop-Process -Id (Get-NetTCPConnection -LocalPort ${port} -State Listen).OwningProcess"`;
+  if (platform === 'linux') return `fuser -k ${port}/tcp`;
+  return `kill $(lsof -ti tcp:${port} -sTCP:LISTEN)`;
+}
+
 /** Spawn the broker bin detached so it outlives this MCP process (cross-platform). */
 function defaultSpawnBroker(): void {
   const here = dirname(fileURLToPath(import.meta.url));
   const brokerEntry = resolveBrokerEntry(here);
+  const log = openBrokerLog();
   const child = spawn(process.execPath, [brokerEntry], {
     detached: true,
-    stdio: 'ignore',
+    stdio: ['ignore', log, log],
     windowsHide: true, // no console flash on Windows
   });
+  if (log !== 'ignore') closeSync(log);
   child.unref();
 }
 
@@ -89,6 +119,10 @@ export class BrokerClient {
   private readonly delay: (ms: number) => Promise<void>;
   private readonly baseBackoffMs: number;
   private readonly maxBackoffMs: number;
+  private readonly version: string | undefined;
+  private retireRequested = false;
+  /** Why the running broker should be replaced, or null when it is current. */
+  brokerNotice: string | null = null;
   private brokerSpawned = false;
   private reconnecting = false;
   private destroyed = false;
@@ -108,6 +142,7 @@ export class BrokerClient {
     this.token = opts.token;
     this.sessionId = opts.sessionId;
     this.clientInfo = opts.client;
+    this.version = opts.version;
     this.makeSocket =
       opts.socketFactory ??
       ((url) => new WebSocket(url) as unknown as ClientSocket);
@@ -178,6 +213,7 @@ export class BrokerClient {
           ...(this.clientInfo ? { client: this.clientInfo } : {}),
         };
         socket.send(JSON.stringify(hello));
+        if (this.version) void this.replaceOlderBroker(this.version).catch(() => {});
         if (!settled) {
           settled = true;
           resolve();
@@ -217,6 +253,36 @@ export class BrokerClient {
         }
       });
     });
+  }
+
+  /**
+   * An npm update does not touch a broker that is already running, so ask an
+   * older one to step down; losing the socket then spawns ours. Asked once per
+   * process: an old client may respawn its own broker, and two versions must
+   * not keep evicting each other. Brokers without RETIRE_BROKER, or with other
+   * sessions at work, are left alone and reported instead.
+   */
+  private async replaceOlderBroker(version: string): Promise<void> {
+    this.brokerNotice = null;
+    const status = await this.request<BrokerStatusResult>(Method.GET_PROFILE_STATUS, {});
+    const running = status.brokerVersion;
+    if (running !== undefined && !isOlderVersion(running, version)) return;
+
+    let reason = 'it cannot restart itself';
+    if (running !== undefined && this.retireRequested) {
+      reason = 'an older AI client started it again';
+    } else if (running !== undefined) {
+      this.retireRequested = true;
+      const reply = await this.request<RetireBrokerResult>(Method.RETIRE_BROKER, {});
+      if (reply.retiring) return;
+      this.retireRequested = false;
+      reason = reply.reason ?? reason;
+    }
+    this.brokerNotice =
+      `The running Browpilot broker (${running ?? 'a version without update support'}) is older than this companion (${version}) ` +
+      `and was not replaced: ${reason}. Ask the user before stopping it, because other AI sessions may be using it: ` +
+      `${stopBrokerCommand(this.port)} — the new version then starts by itself. AI clients still running the old version must be restarted too.`;
+    process.stderr.write(`${this.brokerNotice}\n`);
   }
 
   onNotification(listener: NotificationListener): () => void {

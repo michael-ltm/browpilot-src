@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { WebSocket } from 'ws';
 import {
   Method,
@@ -6,6 +6,7 @@ import {
   ErrorCode,
   type Config,
   type AgentHello,
+  type BrokerStatusResult,
   type BrowserHello,
   type JsonRpcRequest,
   type JsonRpcMessage,
@@ -201,5 +202,86 @@ describe('broker server', () => {
       setTimeout(() => resolve(false), 1000);
     });
     expect(closed).toBe(true);
+  });
+
+  async function ask(ws: WebSocket, method: string, id = 1, params: unknown = {}): Promise<JsonRpcMessage> {
+    const reply = new Promise<JsonRpcMessage>((resolve) => {
+      const onMessage = (d: unknown): void => {
+        const m = JSON.parse(String(d)) as JsonRpcMessage;
+        if ('id' in m && m.id === id && !('method' in m)) { ws.off('message', onMessage); resolve(m); }
+      };
+      ws.on('message', onMessage);
+    });
+    ws.send(JSON.stringify({ jsonrpc: '2.0', id, method, params }));
+    return reply;
+  }
+  const result = <R>(m: JsonRpcMessage): R => (m as JsonRpcSuccess<R>).result;
+
+  it('reports its version and logs a refused extension id once, counting attempts', async () => {
+    const log = vi.fn();
+    server = await startServer(config, { log, version: '1.2.3' });
+    const stranger = 'b'.repeat(32);
+    for (let i = 0; i < 2; i++) {
+      const ws = new WebSocket(url(server), { headers: { Origin: `chrome-extension://${stranger}` } });
+      await new Promise((resolve) => ws.once('error', resolve));
+    }
+    const agent = await connectAgent(server, 'secret-token', 'sess-refused');
+    const status = result<BrokerStatusResult>(await ask(agent, Method.GET_PROFILE_STATUS));
+    expect(status.brokerVersion).toBe('1.2.3');
+    expect(status.refused).toEqual([{ extensionId: stranger, count: 2, lastAt: expect.any(Number) }]);
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(log.mock.calls[0]![0]).toContain(stranger);
+    const err = (await ask(agent, Method.GET_TABS, 2)) as JsonRpcErrorResponse;
+    expect(err.error.message).toMatch(/no browser profile connected.*browser_status/);
+  });
+
+  it('does not record web-page origins as refused extensions', async () => {
+    server = await startServer(config, { log: () => {} });
+    const ws = new WebSocket(url(server), { headers: { Origin: 'http://evil.example' } });
+    await new Promise((resolve) => ws.once('error', resolve));
+    const agent = await connectAgent(server, 'secret-token', 'sess-web');
+    expect(result<BrokerStatusResult>(await ask(agent, Method.GET_PROFILE_STATUS)).refused).toEqual([]);
+  });
+
+  it('retires for a newer companion: frees the port at once, then drops everyone and reports it', async () => {
+    let retired!: () => void;
+    const done = new Promise<void>((r) => { retired = r; });
+    server = await startServer(config, { log: () => {}, onRetired: () => retired() });
+    const { port } = server;
+    const other = await connectAgent(server, 'secret-token', 'sess-other');
+    const agent = await connectAgent(server, 'secret-token', 'sess-new');
+    const closed = new Promise<number>((r) => agent.once('close', r));
+    expect(result(await ask(agent, Method.RETIRE_BROKER))).toEqual({ retiring: true });
+    expect(await closed).toBe(1012);
+    // The port is free while the other session is still attached and told to retry.
+    const next = await startServer({ ...config, port });
+    expect(other.readyState).toBe(WebSocket.OPEN);
+    const err = (await ask(other, Method.LIST_PROFILES, 5)) as JsonRpcErrorResponse;
+    expect(err.error).toMatchObject({ code: ErrorCode.EXTENSION_DISCONNECTED });
+    expect(err.error.message).toMatch(/restarting/);
+    await done;
+    await vi.waitFor(() => expect(other.readyState).toBe(WebSocket.CLOSED));
+    server = next;
+  });
+
+  it('declines to retire while another session holds a tab or has a request running', async () => {
+    const onRetired = vi.fn();
+    server = await startServer(config, { log: () => {}, onRetired });
+    const browser = await connectBrowser(server);
+    const other = await connectAgent(server, 'secret-token', 'sess-busy');
+    const agent = await connectAgent(server, 'secret-token', 'sess-new');
+    browser.on('message', (d) => {
+      const m = JSON.parse(String(d)) as JsonRpcRequest;
+      if (m.method === Method.ATTACH) browser.send(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: {} }));
+    });
+    const forwarded = once<JsonRpcRequest>(browser);
+    other.send(JSON.stringify({ jsonrpc: '2.0', id: 1, method: Method.GET_TABS }));
+    const pending = await forwarded;
+    expect(result(await ask(agent, Method.RETIRE_BROKER))).toMatchObject({ retiring: false });
+    browser.send(JSON.stringify({ jsonrpc: '2.0', id: pending.id, result: { tabs: [] } }));
+    await ask(other, Method.ATTACH, 2, { tabId: 7 });
+    expect(result(await ask(agent, Method.RETIRE_BROKER, 2))).toMatchObject({ retiring: false });
+    other.close();
+    await vi.waitFor(async () => expect(result(await ask(agent, Method.RETIRE_BROKER, 3))).toEqual({ retiring: true }));
   });
 });

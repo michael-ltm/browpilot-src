@@ -39,6 +39,10 @@ Once paired, an explicit request to a closed profile can launch it automatically
 
 `browser_list_profiles` lists runtime connections known to the current broker; `browser_list_instances` includes closed local profiles. Disconnection does not prove the browser process exited. An `unknown` installation state means files could not establish it, not that the extension is absent. Catalog and bindings are stored in `~/.browpilot/browser-profiles.json`.
 
+### Connection refused or an outdated broker
+
+The popup shows "Connection refused" when the companion does not accept the extension, usually because it is older than the extension. Update the companion and restart the AI clients; `browser_status` lists refused extension ids and the broker version, and `~/.browpilot/broker.log` records them. A newer companion replaces an older broker by itself unless another session is using it. Brokers without update support cannot be replaced this way; `browser_status` then shows the command that stops them.
+
 ## Grok and HTTP MCP
 
 Codex and Claude Code use stdio directly. For Grok Remote MCP or custom connectors:

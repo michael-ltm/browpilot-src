@@ -22,6 +22,7 @@ describe('Method constant wire values', () => {
       ENSURE_LOCAL_INSTANCE: 'ensureLocalInstance', INSTALL_LOCAL_EXTENSION: 'installLocalExtension', PAIR_LOCAL_PROFILE: 'pairLocalProfile',
       LIST_EXTENSIONS: 'listExtensions', MANAGE_EXTENSION: 'manageExtension', MESSAGE_EXTENSION: 'messageExtension',
       GET_OVERVIEW: 'getOverview',
+      RETIRE_BROKER: 'retireBroker',
       EXECUTE_CDP: 'executeCdp',
       GET_TABS: 'getTabs',
       NEW_TAB: 'newTab',

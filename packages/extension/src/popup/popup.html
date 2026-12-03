@@ -33,6 +33,12 @@
       }
       #cb-idle { width: 72px; }
       #cb-label:focus, #cb-idle:focus { outline: none; border-color: #14b8a6; box-shadow: 0 0 0 3px #ccfbf1; }
+      #rejected {
+        margin: 0 14px 4px; padding: 9px 11px; border-radius: 7px;
+        background: #fef2f2; color: #7f1d1d; font-size: 12px;
+      }
+      #rejected ol { margin-top: 5px; }
+      #rejected a { color: inherit; }
       .row { display: flex; align-items: center; gap: 8px; }
       .row label { color: #374151; }
       .hint { color: #9ca3af; font-size: 11px; margin-top: 5px; }
@@ -58,6 +64,16 @@
     </header>
 
     <div class="pill"><span id="dot"></span><span id="label">Disconnected</span></div>
+
+    <section id="rejected" role="alert" hidden>
+      <strong>The Browpilot companion does not accept this extension.</strong>
+      It is usually older than the extension, or an old copy is still running after an update.
+      <ol>
+        <li>Update the companion (see the <a href="https://github.com/michael-ltm/browpilot#readme" target="_blank" rel="noreferrer">guide</a>).</li>
+        <li>Restart your AI clients.</li>
+        <li>If this message stays, restart the computer to stop the old copy.</li>
+      </ol>
+    </section>
 
     <section>
       <h2>Profile</h2>

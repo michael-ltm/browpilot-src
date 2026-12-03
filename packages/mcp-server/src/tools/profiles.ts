@@ -3,6 +3,8 @@ import {
   Method,
   type ListProfilesResult,
   type ProfileInfo,
+  type BrokerStatusResult,
+  type RefusedExtension,
   type GetProfileLogsResult,
   type OverviewResult,
 } from '@browpilot/shared';
@@ -11,6 +13,11 @@ import { defineTool, textResult, type ToolDef, type ToolResult } from './types.j
 function fmt(p: ProfileInfo): string {
   const err = p.lastError ? ` lastError="${p.lastError.message}"` : '';
   return `${p.browserId}  [${p.label}]  ${p.status}  tabs=${p.tabCount} reconnects=${p.reconnectCount}${err}`;
+}
+
+function fmtRefused(r: RefusedExtension): string {
+  return `refused extension ${r.extensionId}  attempts=${r.count} last=${new Date(r.lastAt).toISOString()}  ` +
+    'This broker does not accept that id. If it is Browpilot, update the companion; for your own build, add the id to extensionIds in ~/.browpilot/config.json. Then restart the broker.';
 }
 
 const browser_list_profiles = defineTool({
@@ -48,16 +55,22 @@ const browser_select_profile = defineTool({
 
 const browser_status = defineTool({
   name: 'browser_status',
-  description: 'Show connection status (connected/disconnected/reconnecting), last error, reconnect count and tab count for a profile, or all profiles when none is given.',
+  description: 'Show connection status (connected/disconnected/reconnecting), last error, reconnect count and tab count for a profile, or all profiles when none is given. Without a profile it also shows the broker version and any extension the broker refused.',
   inputSchema: { browserId: z.string().optional() },
   async handler({ browserId }, ctx): Promise<ToolResult> {
-    const res = await ctx.client.request<{ profiles: ProfileInfo[] } | ProfileInfo | null>(
+    const res = await ctx.client.request<BrokerStatusResult | ProfileInfo | null>(
       Method.GET_PROFILE_STATUS,
       browserId ? { browserId } : {},
     );
     if (res === null) return textResult('(unknown profile)');
-    const profiles = 'profiles' in res ? res.profiles : [res];
-    return textResult(profiles.map(fmt).join('\n') || '(none)');
+    if (!('profiles' in res)) return textResult(fmt(res));
+    const notice = ctx.brokerNotice();
+    return textResult([
+      ...(res.brokerVersion ? [`broker ${res.brokerVersion}`] : []),
+      ...(notice ? [notice] : []),
+      ...(res.profiles.length > 0 ? res.profiles.map(fmt) : ['(no profiles)']),
+      ...(res.refused ?? []).map(fmtRefused),
+    ].join('\n'));
   },
 });
 

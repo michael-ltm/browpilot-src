@@ -22,7 +22,7 @@ export const Method = {
   LIST_LOCAL_INSTANCES: 'listLocalInstances', REGISTER_LOCAL_INSTANCE: 'registerLocalInstance',
   ENSURE_LOCAL_INSTANCE: 'ensureLocalInstance', INSTALL_LOCAL_EXTENSION: 'installLocalExtension', PAIR_LOCAL_PROFILE: 'pairLocalProfile',
   LIST_EXTENSIONS: 'listExtensions', MANAGE_EXTENSION: 'manageExtension', MESSAGE_EXTENSION: 'messageExtension',
-  GET_OVERVIEW: 'getOverview',
+  GET_OVERVIEW: 'getOverview', RETIRE_BROKER: 'retireBroker',
 } as const;
 
 // Notifications: extension -> agent (routed/buffered by broker)
@@ -70,7 +70,7 @@ export interface GetEventsParams { tabId?: number; methodPrefix?: string; since?
 export interface GetEventsResult { events: CdpEvent[]; }
 export interface OnCdpEventParams { source: CdpTarget; method: string; params: unknown; }
 export type OnConsoleParams = ConsoleEntry;
-export interface OnStatusParams { state: 'connected' | 'disconnected' | 'reconnecting' | 'waiting'; detail?: string; }
+export interface OnStatusParams { state: 'connected' | 'disconnected' | 'reconnecting' | 'waiting' | 'rejected'; detail?: string; }
 
 // Auth handshake: FIRST message each client sends after the socket opens.
 /** Who an agent session is, for dashboards. opspanelSession is the OpsPanel
@@ -98,6 +98,12 @@ export interface LeaseInfo { browserId: string; label?: string; tabId: number; s
 /** Read-only snapshot for dashboards: profiles, connected agents and which tab each one holds. */
 export interface OverviewResult { profiles: ProfileInfo[]; agents: AgentInfo[]; leases: LeaseInfo[]; }
 export interface GetProfileStatusParams { browserId?: string; }
+/** An extension whose id this broker does not accept (it can never connect until that changes). */
+export interface RefusedExtension { extensionId: string; count: number; lastAt: number; }
+/** GET_PROFILE_STATUS without a browserId. brokerVersion and refused are absent on brokers before 0.2.5. */
+export interface BrokerStatusResult { profiles: ProfileInfo[]; brokerVersion?: string; refused?: RefusedExtension[]; }
+/** RETIRE_BROKER: step down so a newer companion can take the port; declined while other sessions are active. */
+export interface RetireBrokerResult { retiring: boolean; reason?: string; }
 export interface GetProfileLogsParams { browserId?: string; limit?: number; }
 export interface GetProfileLogsResult { events: ProfileEvent[]; }
 export interface AmbiguousProfileData { profiles: ProfileInfo[]; }
@@ -108,6 +114,8 @@ export interface Config {
   extensionIds?: string[];
   storeUrls?: Partial<Record<'chrome' | 'edge' | 'chromium', string>>;
 }
+/** WebSocket close code for a peer the broker does not accept (bad token or extension id). */
+export const CLOSE_UNAUTHORIZED = 4001;
 export const DEFAULT_PORT = 8787;
 export const CONFIG_DIR = '.browpilot';   // under os.homedir()
 /** Pre-rename config dir, moved to CONFIG_DIR on first start. */

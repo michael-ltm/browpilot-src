@@ -32,6 +32,16 @@ describe('profile tools', () => {
     expect(client.calls[0]![0]).toBe(Method.GET_PROFILE_STATUS);
   });
 
+  it('browser_status shows the broker version, a stale-broker notice and refused extensions', async () => {
+    const refused = [{ extensionId: 'b'.repeat(32), count: 3, lastAt: 0 }];
+    const client = fakeClient({ [Method.GET_PROFILE_STATUS]: { profiles: [], brokerVersion: '0.2.5', refused } });
+    const ctx = createContext(client, { brokerNotice: () => 'broker is older' });
+    const res = await byName('browser_status').handler({}, ctx);
+    const text = (res.content[0] as { text: string }).text;
+    expect(text).toMatch(/^broker 0\.2\.5\nbroker is older\n\(no profiles\)\nrefused extension b{32} {2}attempts=3/);
+    expect(text).toContain('update the companion');
+  });
+
   it('browser_overview returns the broker overview as JSON for dashboards', async () => {
     const overview = { profiles: [{ browserId: 'a', label: 'Work', status: 'connected', reconnectCount: 0, tabCount: 1 }], agents: [], leases: [{ browserId: 'a', label: 'Work', tabId: 5, sessionId: 's2', opspanelSession: 'term-9', since: 1 }] };
     const client = fakeClient({ [Method.GET_OVERVIEW]: overview });

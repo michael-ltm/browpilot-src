@@ -9,21 +9,33 @@ import {
 } from '@browpilot/shared';
 import { Router } from './router.js';
 import { ProfileRegistry } from './profiles.js';
-import { CONFIG_DIR, Method } from '@browpilot/shared';
+import { CLOSE_UNAUTHORIZED, CONFIG_DIR, ErrorCode, Method, type RetireBrokerResult } from '@browpilot/shared';
+import { readPackageVersion } from '@browpilot/shared/node';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { LocalBrowserManager } from './local/index.js';
 import { routeWithLifecycle } from './lifecycle-rpc.js';
 import { withReleaseDefaults } from './release-config.js';
 
 const HOST = '127.0.0.1';
 const DEFAULT_HEARTBEAT_MS = 30_000;
+/** A retiring broker keeps other sessions waiting this long, so the newer companion binds the port first. */
+const RETIRE_GRACE_MS = 1_000;
+/** WebSocket close code "service restart". */
+const CLOSE_RESTART = 1012;
+const VERSION = readPackageVersion(dirname(fileURLToPath(import.meta.url)));
 
 export interface ServerDeps {
   router?: Router;
   registry?: ProfileRegistry;
   heartbeatMs?: number;
   localManager?: LocalBrowserManager;
+  log?: (message: string) => void;
+  /** Reported to agents so a newer companion can tell it is talking to an old broker. */
+  version?: string;
+  /** Called once the server has shut down because a newer companion asked for the port. */
+  onRetired?: () => void;
 }
 
 export interface BrokerServer {
@@ -57,10 +69,15 @@ function originAllowed(req: IncomingMessage, extensionIds: string[]): boolean {
 export function startServer(config: Config, deps: ServerDeps = {}): Promise<BrokerServer> {
   config = withReleaseDefaults(config);
   const registry = deps.registry ?? new ProfileRegistry();
-  const router = deps.router ?? new Router(registry);
+  const router = deps.router ?? new Router(registry, deps.version ?? VERSION);
   const extensionIds = [...new Set([config.extensionId, ...(config.extensionIds ?? [])])];
   const local = deps.localManager ?? new LocalBrowserManager({ configDir: join(homedir(), CONFIG_DIR), extensionIds, storeUrls: config.storeUrls, connectedIds: () => router.connectedBrowserIds() });
+  const log = deps.log ?? ((message: string) => console.log(message)); // eslint-disable-line no-console
   const heartbeatMs = deps.heartbeatMs ?? DEFAULT_HEARTBEAT_MS;
+
+  const noteRefused = (extensionId: string): void => {
+    if (registry.refuse(extensionId)) log(`[browpilot-broker] refused extension ${extensionId}: allowed ids are ${extensionIds.join(', ')}`);
+  };
 
   const wss = new WebSocketServer({
     host: HOST,
@@ -69,6 +86,8 @@ export function startServer(config: Config, deps: ServerDeps = {}): Promise<Brok
       if (originAllowed(req, extensionIds)) {
         done(true);
       } else {
+        const extensionId = /^chrome-extension:\/\/([a-p]{32})$/.exec(req.headers.origin ?? '')?.[1];
+        if (extensionId) noteRefused(extensionId);
         done(false, 401, 'Unauthorized');
       }
     },
@@ -76,6 +95,25 @@ export function startServer(config: Config, deps: ServerDeps = {}): Promise<Brok
 
   const browsers = new Map<string, LiveSocket>();
   const browserConnectedCallbacks = new Set<() => void>();
+  /** Requests being handled, per agent session. */
+  const inFlight = new Map<string, number>();
+  let retiring = false;
+
+  /** Step down for a newer companion, unless that would interrupt another session. */
+  const retire = (sessionId: string): RetireBrokerResult => {
+    if (retiring) return { retiring: true };
+    if (router.othersHoldTabs(sessionId) || [...inFlight.values()].some((n) => n > 0)) {
+      return { retiring: false, reason: 'it is in use by another session' };
+    }
+    retiring = true;
+    log('[browpilot-broker] retiring: a newer companion is taking over');
+    clearInterval(heartbeat);
+    // Frees the port at once; the callback runs when the last socket is gone.
+    wss.close(() => deps.onRetired?.());
+    for (const ws of browsers.values()) ws.terminate();
+    setTimeout(() => { for (const c of wss.clients) c.terminate(); }, RETIRE_GRACE_MS);
+    return { retiring: true };
+  };
 
   wss.on('connection', (raw: WebSocket, req: IncomingMessage) => {
     const ws = raw as LiveSocket;
@@ -102,7 +140,7 @@ export function startServer(config: Config, deps: ServerDeps = {}): Promise<Brok
 
       if (hello.role === 'browser') {
         if (!extensionIds.includes(hello.extensionId) || browserOrigin !== `chrome-extension://${hello.extensionId}` || typeof hello.instanceId !== 'string' || !hello.instanceId || typeof hello.label !== 'string') {
-          ws.close(4001, 'UNAUTHORIZED');
+          ws.close(CLOSE_UNAUTHORIZED, 'UNAUTHORIZED');
           return;
         }
         const browserId = hello.instanceId;
@@ -127,12 +165,12 @@ export function startServer(config: Config, deps: ServerDeps = {}): Promise<Brok
 
       if (hello.role === 'agent') {
         if (hello.token !== config.token) {
-          ws.close(4001, 'UNAUTHORIZED');
+          ws.close(CLOSE_UNAUTHORIZED, 'UNAUTHORIZED');
           return;
         }
         ws.role = 'agent';
         ws.sessionId = hello.sessionId;
-        attachAgent(ws, hello.sessionId, router, local, hello.client);
+        attachAgent(ws, hello.sessionId, router, local, { inFlight, isRetiring: () => retiring, retire }, hello.client);
         return;
       }
 
@@ -213,7 +251,13 @@ function attachBrowser(ws: LiveSocket, browserId: string, router: Router, local:
   });
 }
 
-function attachAgent(ws: LiveSocket, sessionId: string, router: Router, local: LocalBrowserManager, client?: AgentClientInfo): void {
+interface RetireControl {
+  inFlight: Map<string, number>;
+  isRetiring: () => boolean;
+  retire: (sessionId: string) => RetireBrokerResult;
+}
+
+function attachAgent(ws: LiveSocket, sessionId: string, router: Router, local: LocalBrowserManager, control: RetireControl, client?: AgentClientInfo): void {
   // Only plain fields from the hello reach dashboards.
   const info: AgentClientInfo | undefined = client && typeof client === 'object'
     ? { ...(typeof client.opspanelSession === 'string' ? { opspanelSession: client.opspanelSession.slice(0, 128) } : {}), ...(Number.isInteger(client.pid) ? { pid: client.pid } : {}) }
@@ -227,10 +271,27 @@ function attachAgent(ws: LiveSocket, sessionId: string, router: Router, local: L
       return;
     }
     if ('method' in msg && 'id' in msg) {
+      if (msg.method === Method.RETIRE_BROKER) {
+        const result = control.retire(sessionId);
+        ws.send(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result }));
+        if (result.retiring) ws.close(CLOSE_RESTART, 'retired');
+        return;
+      }
+      // Nothing new starts on a broker that is going away: its outcome would be lost.
+      if (control.isRetiring()) {
+        ws.send(JSON.stringify({ jsonrpc: '2.0', id: msg.id, error: { code: ErrorCode.EXTENSION_DISCONNECTED, message: 'Browpilot broker is restarting after an update; retry in a few seconds' } }));
+        return;
+      }
+      const { inFlight } = control;
+      inFlight.set(sessionId, (inFlight.get(sessionId) ?? 0) + 1);
       void routeWithLifecycle(router, local, sessionId, msg as JsonRpcRequest).then((resp) => {
+        if (inFlight.has(sessionId)) inFlight.set(sessionId, inFlight.get(sessionId)! - 1);
         if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(resp));
       });
     }
   });
-  ws.on('close', () => router.onAgentDisconnect(sessionId));
+  ws.on('close', () => {
+    control.inFlight.delete(sessionId);
+    router.onAgentDisconnect(sessionId);
+  });
 }

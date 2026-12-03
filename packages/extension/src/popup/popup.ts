@@ -14,6 +14,7 @@ export function statusDisplay(status: OnStatusParams | undefined): StatusView {
     connected: { color: '#22c55e', label: 'Connected' },
     reconnecting: { color: '#f59e0b', label: 'Reconnecting…' },
     waiting: { color: '#9ca3af', label: 'Waiting for an AI client…' },
+    rejected: { color: '#ef4444', label: 'Connection refused' },
     disconnected: { color: '#ef4444', label: 'Disconnected' },
   };
   const view = { ...base[state] };
@@ -33,21 +34,27 @@ export async function applyIdleDetachInput(value: string): Promise<void> {
   await chrome.storage.local.set({ [IDLE_DETACH_MIN_KEY]: min });
 }
 
+async function renderStatus(): Promise<void> {
+  const dot = document.getElementById('dot');
+  const text = document.getElementById('label');
+  if (!dot || !text) return;
+  const got = await chrome.storage.local.get(STATUS_KEY);
+  const status = (got as Record<string, unknown>)[STATUS_KEY] as OnStatusParams | undefined;
+  const view = statusDisplay(status);
+  dot.style.background = view.color;
+  text.textContent = view.label;
+  const help = document.getElementById('rejected');
+  if (help) help.hidden = status?.state !== 'rejected';
+}
+
 async function render(): Promise<void> {
   const versionEl = document.getElementById('version');
   if (versionEl) versionEl.textContent = `v${chrome.runtime.getManifest().version}`;
 
-  const dot = document.getElementById('dot');
-  const text = document.getElementById('label');
-  if (dot && text) {
-    const got = await chrome.storage.local.get(STATUS_KEY);
-    const status = (got as Record<string, unknown>)[STATUS_KEY] as
-      | import('@browpilot/shared').OnStatusParams
-      | undefined;
-    const view = statusDisplay(status);
-    dot.style.background = view.color;
-    text.textContent = view.label;
-  }
+  await renderStatus();
+  chrome.storage.onChanged.addListener((changes) => {
+    if (STATUS_KEY in changes) void renderStatus();
+  });
 
   const labelInput = document.getElementById('cb-label') as HTMLInputElement | null;
   if (labelInput) {

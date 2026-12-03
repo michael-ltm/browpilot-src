@@ -6,6 +6,7 @@ import {
   type JsonRpcSuccess,
   type JsonRpcErrorResponse,
   type OnStatusParams,
+  CLOSE_UNAUTHORIZED,
   ErrorCode,
   Method,
 } from '@browpilot/shared';
@@ -28,6 +29,7 @@ export const STATUS_KEY = 'browpilotStatus';
 const RECONNECT_DELAY_MS = 5000;
 const HEARTBEAT_MS = 30000;
 const PONG_TIMEOUT_MS = 3000;
+const PROBE_TIMEOUT_MS = 2000;
 
 export interface TransportOptions {
   port: number;
@@ -86,7 +88,9 @@ export class Transport {
     this.clearReconnectTimer();
     const ws = new WebSocket(`ws://127.0.0.1:${this.opts.port}`);
     this.ws = ws;
+    let opened = false;
     ws.onopen = () => {
+      opened = true;
       this.everConnected = true;
       const hello: BrowserHello = { type: 'hello', role: 'browser', extensionId: this.opts.extensionId, instanceId: this.opts.instanceId, label: this.opts.label };
       ws.send(JSON.stringify(hello));
@@ -98,7 +102,7 @@ export class Transport {
     ws.onerror = () => {
       /* errors surface via onclose; nothing to do here */
     };
-    ws.onclose = () => this.handleClose();
+    ws.onclose = (ev?: CloseEvent) => this.handleClose(opened, ev?.code);
   }
 
   sendRequest<R = unknown>(method: string, params?: unknown): Promise<R> {
@@ -194,7 +198,7 @@ export class Transport {
     return { code: ErrorCode.INTERNAL, message: err instanceof Error ? err.message : String(err) };
   }
 
-  private handleClose(): void {
+  private handleClose(opened: boolean, code?: number): void {
     this.stopHeartbeat();
     // Reject all in-flight calls so the agent retries instead of hanging.
     for (const [, p] of this.pending) {
@@ -205,8 +209,23 @@ export class Transport {
     // Distinguish "never connected yet" (no broker / no Claude session running)
     // from a genuine drop, so the popup shows a calm "waiting" rather than the
     // alarming "reconnecting" when the user simply hasn't started a session.
-    void this.setStatus(this.everConnected ? 'reconnecting' : 'waiting');
+    const offline = this.everConnected ? 'reconnecting' : 'waiting';
+    if (code === CLOSE_UNAUTHORIZED) void this.setStatus('rejected');
+    else if (opened) void this.setStatus(offline);
+    else void this.reportUnopened(offline);
     this.scheduleReconnect();
+  }
+
+  /**
+   * A refused handshake and a dead port look the same to a WebSocket (1006), and
+   * old companions refuse with a plain HTTP 401. An opaque fetch tells them apart:
+   * it resolves whenever something answers on the port.
+   */
+  private async reportUnopened(offline: OnStatusParams['state']): Promise<void> {
+    const answered = await fetch(`http://127.0.0.1:${this.opts.port}/`, {
+      mode: 'no-cors', cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+    }).then(() => true, () => false);
+    if (!this.isConnected()) await this.setStatus(answered ? 'rejected' : offline);
   }
 
   /** Fire BOTH a 5s setTimeout AND a chrome.alarms alarm that survives SW death. */

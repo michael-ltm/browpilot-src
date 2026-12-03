@@ -78,4 +78,19 @@ describe('runBrokerDaemon', () => {
     expect(exit).not.toHaveBeenCalled();
     expect(ready).toBe(server);
   });
+
+  it('exits once the server has retired for a newer companion', async () => {
+    const exit = vi.fn();
+    let onRetired: (() => void) | undefined;
+    await runBrokerDaemon({
+      loadConfig: () => config,
+      startServer: (_config, deps) => { onRetired = deps?.onRetired; return Promise.resolve(fakeServer()); },
+      exit,
+      bindTimeoutMs: 1000,
+      log: () => {},
+    });
+    expect(exit).not.toHaveBeenCalled();
+    onRetired!();
+    expect(exit).toHaveBeenCalledWith(0);
+  });
 });

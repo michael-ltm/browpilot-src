@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { migrateLegacyConfigDir } from '../src/node.js';
+import { isOlderVersion, migrateLegacyConfigDir, readPackageVersion } from '../src/node.js';
 
 describe('migrateLegacyConfigDir', () => {
   it('moves ~/.claude-browser to ~/.browpilot when only the legacy dir exists', () => {
@@ -40,5 +40,21 @@ describe('migrateLegacyConfigDir', () => {
     const home = mkdtempSync(join(tmpdir(), 'bp-home-'));
     expect(migrateLegacyConfigDir(home)).toBe(false);
     expect(existsSync(join(home, '.browpilot'))).toBe(false);
+  });
+});
+
+describe('versions', () => {
+  it('orders x.y.z numerically, not as text', () => {
+    expect(isOlderVersion('0.2.9', '0.2.10')).toBe(true);
+    expect(isOlderVersion('0.2.10', '0.2.9')).toBe(false);
+    expect(isOlderVersion('0.2.4', '0.2.4')).toBe(false);
+    expect(isOlderVersion('0.9.9', '1.0.0')).toBe(true);
+  });
+  it('reads the package.json one level up and falls back to 0.0.0', () => {
+    const root = mkdtempSync(join(tmpdir(), 'bp-version-'));
+    expect(readPackageVersion(join(root, 'dist'))).toBe('0.0.0');
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ version: '1.2.3' }));
+    expect(readPackageVersion(join(root, 'dist'))).toBe('1.2.3');
+    rmSync(root, { recursive: true });
   });
 });

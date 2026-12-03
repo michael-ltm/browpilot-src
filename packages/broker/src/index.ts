@@ -1,7 +1,7 @@
 import { pathToFileURL } from 'node:url';
 import type { Config } from '@browpilot/shared';
 import { loadConfig } from './config.js';
-import { startServer, type BrokerServer } from './server.js';
+import { startServer, type BrokerServer, type ServerDeps } from './server.js';
 
 // Re-export library API so consumers (e.g. scripts/install.ts) can import
 // from '@browpilot/broker' without reaching into internal modules.
@@ -19,7 +19,7 @@ const BIND_TIMEOUT_MS = 5_000;
 
 export interface BrokerDaemonDeps {
   loadConfig?: () => Config;
-  startServer?: (config: Config) => Promise<BrokerServer>;
+  startServer?: (config: Config, deps?: ServerDeps) => Promise<BrokerServer>;
   exit?: (code: number) => void;
   log?: (message: string) => void;
   bindTimeoutMs?: number;
@@ -42,7 +42,7 @@ export async function runBrokerDaemon(deps: BrokerDaemonDeps = {}): Promise<void
   const loadCfg = deps.loadConfig ?? loadConfig;
   const start = deps.startServer ?? startServer;
   const exit = deps.exit ?? ((code: number) => process.exit(code));
-  const log = deps.log ?? ((message: string) => console.log(message)); // eslint-disable-line no-console
+  const log = deps.log ?? ((message: string) => console.log(`${new Date().toISOString()} ${message}`)); // eslint-disable-line no-console
   const bindTimeoutMs = deps.bindTimeoutMs ?? BIND_TIMEOUT_MS;
 
   const config = loadCfg();
@@ -66,7 +66,7 @@ export async function runBrokerDaemon(deps: BrokerDaemonDeps = {}): Promise<void
     }, bindTimeoutMs);
     watchdog.unref?.();
 
-    start(config).then(
+    start(config, { log, onRetired: () => exit(0) }).then(
       (server) => {
         if (settled) {
           // The watchdog already gave up on us; close the late-opening server

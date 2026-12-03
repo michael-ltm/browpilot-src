@@ -13,6 +13,9 @@ describe('statusDisplay', () => {
   it('maps disconnected to red', () => {
     expect(statusDisplay({ state: 'disconnected' })).toEqual({ color: '#ef4444', label: 'Disconnected' });
   });
+  it('maps rejected to red with its own label', () => {
+    expect(statusDisplay({ state: 'rejected' })).toEqual({ color: '#ef4444', label: 'Connection refused' });
+  });
   it('maps waiting to a calm grey', () => {
     expect(statusDisplay({ state: 'waiting' })).toEqual({ color: '#9ca3af', label: 'Waiting for an AI client…' });
   });

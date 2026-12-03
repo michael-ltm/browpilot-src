@@ -1,6 +1,7 @@
-import type { ProfileInfo, ProfileEvent, ProfileStatus } from '@browpilot/shared';
+import type { ProfileInfo, ProfileEvent, ProfileStatus, RefusedExtension } from '@browpilot/shared';
 
 const MAX_EVENTS = 50;
+const MAX_REFUSED = 20;
 
 interface ProfileRecord {
   browserId: string;
@@ -17,6 +18,7 @@ interface ProfileRecord {
 /** Tracks per-profile connection metadata and a bounded event log. */
 export class ProfileRegistry {
   private readonly records = new Map<string, ProfileRecord>();
+  private readonly refusals = new Map<string, RefusedExtension>();
   constructor(private readonly now: () => number = () => Date.now()) {}
 
   /** Mark a profile connected. Returns true if this was a reconnect of a known id. */
@@ -56,6 +58,23 @@ export class ProfileRegistry {
     r.lastError = { message, at };
     r.lastSeen = at;
     this.pushEvent(r, 'error', message);
+  }
+
+  /** Note an extension id the broker turned away. Returns true the first time it is seen. */
+  refuse(extensionId: string): boolean {
+    const known = this.refusals.get(extensionId);
+    if (known) {
+      known.count += 1;
+      known.lastAt = this.now();
+      return false;
+    }
+    if (this.refusals.size >= MAX_REFUSED) return false;
+    this.refusals.set(extensionId, { extensionId, count: 1, lastAt: this.now() });
+    return true;
+  }
+
+  refused(): RefusedExtension[] {
+    return [...this.refusals.values()].map((r) => ({ ...r }));
   }
 
   touch(browserId: string): void {

@@ -123,6 +123,44 @@ describe('Transport', () => {
     expect(mock.storage.browpilotStatus).toMatchObject({ state: 'waiting' });
   });
 
+  it('reports "rejected" when something answers on the port but refuses the socket', async () => {
+    const { Transport } = await loadTransport();
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ type: 'opaque', status: 0 }));
+    const t = new Transport({ port: 8787, extensionId: 'testextensionid', instanceId: 'test', label: 'Test' });
+    t.connect();
+    FakeWebSocket.latest().emitClose(1006);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mock.storage.browpilotStatus).toMatchObject({ state: 'rejected' });
+    // The companion gets updated: the next retry connects and clears it.
+    await vi.advanceTimersByTimeAsync(5000);
+    FakeWebSocket.latest().emitOpen();
+    expect(mock.storage.browpilotStatus).toMatchObject({ state: 'connected' });
+  });
+
+  it('reports "rejected" when the broker closes the hello as unauthorized', async () => {
+    const { Transport } = await loadTransport();
+    const t = new Transport({ port: 8787, extensionId: 'testextensionid', instanceId: 'test', label: 'Test' });
+    t.connect();
+    const ws = FakeWebSocket.latest();
+    ws.emitOpen();
+    ws.emitClose(4001);
+    expect(mock.storage.browpilotStatus).toMatchObject({ state: 'rejected' });
+  });
+
+  it('does not let a slow probe overwrite a connection made meanwhile', async () => {
+    const { Transport } = await loadTransport();
+    let answer!: (v: unknown) => void;
+    vi.stubGlobal('fetch', vi.fn(() => new Promise((r) => { answer = r; })));
+    const t = new Transport({ port: 8787, extensionId: 'testextensionid', instanceId: 'test', label: 'Test' });
+    t.connect();
+    FakeWebSocket.latest().emitClose(1006);
+    t.connect();
+    FakeWebSocket.latest().emitOpen();
+    answer({});
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mock.storage.browpilotStatus).toMatchObject({ state: 'connected' });
+  });
+
   it('sends a heartbeat ping at 30s and forces reconnect when no pong in 3s', async () => {
     const { Transport } = await loadTransport();
     const t = new Transport({ port: 8787, extensionId: 'testextensionid', instanceId: 'test', label: 'Test' });
